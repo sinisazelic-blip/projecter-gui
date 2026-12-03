@@ -249,7 +249,9 @@ export async function GET(req: Request) {
       const defaultMod = defaultModulesForFluxaScbPackage(scbPkg);
       if (hasScopeFilter) {
         modules = {
-          scbCore: true,
+          scbCore: activeScopeModules.includes("scbCore"),
+          waterpolo: activeScopeModules.includes("waterpolo"),
+          marketing: activeScopeModules.includes("marketing"),
           cgiChroma: activeScopeModules.includes("cgiChroma"),
           laneDisplays: activeScopeModules.includes("laneDisplays"),
           medalCeremony: activeScopeModules.includes("medalCeremony"),

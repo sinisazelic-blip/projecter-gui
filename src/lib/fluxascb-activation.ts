@@ -83,9 +83,18 @@ export interface FluxaScbModuleDefinition {
 export const FLUXASCB_MODULE_KEYS: FluxaScbModuleDefinition[] = [
   {
     key: "scbCore",
-    label: "FluxaSCB Core (Semafor & Operator)",
-    shortDesc: "Glavni LED scoreboard, Ares 21 TCP/Serial/COM konekcija i Splash LiveInfoServer",
-    isCore: true,
+    label: "Plivanje Core (Ares 21 / Quantum / MM)",
+    shortDesc: "Plivački LED scoreboard, Ares 21 / Quantum TCP/Serial i Splash LiveInfoServer",
+  },
+  {
+    key: "waterpolo",
+    label: "Vaterpolo & MultiSport",
+    shortDesc: "Vaterpolo semafor (sat napada, 20s isključenja, rosteri, fauli, GOL proslava) i dvoranski sportovi",
+  },
+  {
+    key: "marketing",
+    label: "Marketing Timeline Studio",
+    shortDesc: "Marketing blokovi (video/PDF/slike), vizuelni timeline, najava takmičenja i samostalni klijenti",
   },
   {
     key: "cgiChroma",
@@ -131,6 +140,8 @@ export function defaultModulesForFluxaScbPackage(
     case "PRO":
       return {
         scbCore: true,
+        waterpolo: true,
+        marketing: true,
         cgiChroma: true,
         laneDisplays: true,
         medalCeremony: true,
@@ -138,6 +149,8 @@ export function defaultModulesForFluxaScbPackage(
     case "CGI":
       return {
         scbCore: true,
+        waterpolo: true,
+        marketing: true,
         cgiChroma: true,
         laneDisplays: false,
         medalCeremony: false,
@@ -146,6 +159,8 @@ export function defaultModulesForFluxaScbPackage(
     default:
       return {
         scbCore: true,
+        waterpolo: false,
+        marketing: false,
         cgiChroma: false,
         laneDisplays: false,
         medalCeremony: false,
