@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "@/components/LocaleProvider";
 import FluxaLogo from "@/components/FluxaLogo";
+import { getRightsTransferClause } from "@/lib/rights-clause";
 import {
   applyInvoicePdfPagination,
   INVOICE_PDF_EXPORT_CSS,
@@ -1517,6 +1518,23 @@ export default function FakturaPreviewClient() {
                         ? t("wizard.previewDoc.en.generatedElectronically")
                         : t("wizard.previewDoc.bh.generatedElectronically")}
                     </div>
+
+                    {!isStornoFaktura && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          fontSize: 8.5,
+                          fontStyle: "italic",
+                          color: "#777",
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        {getRightsTransferClause(
+                          lang === "EN" ? "en" : "bh",
+                          buyer?.rok_placanja_dana,
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

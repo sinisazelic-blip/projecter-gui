@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "@/components/LocaleProvider";
+import { getRightsTransferClause } from "@/lib/rights-clause";
 
 function fmtDDMMYYYYFromISO(isoLike: string | null): string {
   if (!isoLike) return "—";
@@ -707,6 +708,18 @@ export default function PonudaPreviewClient() {
                   {t("ponude.previewVatExempt")}
                 </div>
               )}
+
+              <div
+                style={{
+                  marginTop: 10,
+                  fontSize: 8.5,
+                  fontStyle: "italic",
+                  color: "#666",
+                  lineHeight: 1.3,
+                }}
+              >
+                {getRightsTransferClause(bh ? "bh" : "en", (klijent as any)?.rok_placanja_dana)}
+              </div>
 
               <div className="footer">
                 <div>

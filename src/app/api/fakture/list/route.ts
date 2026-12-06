@@ -56,6 +56,8 @@ export async function GET(req: NextRequest) {
         f.datum_izdavanja,
         f.bill_to_klijent_id AS narucilac_id,
         k.naziv_klijenta AS narucilac_naziv,
+        k.email AS narucilac_email,
+        COALESCE(k.is_ino, 0) AS narucilac_is_ino,
         k.rok_placanja_dana,
         f.osnovica_km AS iznos_bez_pdv,
         f.pdv_iznos_km AS pdv_iznos,
@@ -76,10 +78,17 @@ export async function GET(req: NextRequest) {
     const faktureSaDatumom = (Array.isArray(fakture) ? fakture : []).map((f: any) => {
       const datumIzdavanjaStr = toDateOnlyString(f.datum_izdavanja);
       let datumDospijeca: string | null = null;
+      let danaKasnjenja = 0;
       if (datumIzdavanjaStr && f.rok_placanja_dana) {
         const datum = new Date(datumIzdavanjaStr + "T12:00:00");
         datum.setDate(datum.getDate() + Number(f.rok_placanja_dana));
         datumDospijeca = datum.toISOString().slice(0, 10);
+        const nowMid = new Date();
+        nowMid.setHours(12, 0, 0, 0);
+        const diffMs = nowMid.getTime() - datum.getTime();
+        if (diffMs > 0) {
+          danaKasnjenja = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+        }
       }
 
       // Formatiraj broj fakture ako je potrebno (npr. "5/2026" -> "005/2026")
@@ -100,6 +109,7 @@ export async function GET(req: NextRequest) {
         datum_izdavanja: datumIzdavanjaStr,
         broj_fakture: brojFaktureFormatiran,
         datum_dospijeca: datumDospijeca,
+        dana_kasnjenja: danaKasnjenja,
         status: f.status === "DODIJELJEN" ? "Fakturisan" : f.status,
         // MySQL DECIMAL dolazi kao string — osiguraj brojeve za prikaz
         iznos_bez_pdv: Number(f.iznos_bez_pdv) || 0,

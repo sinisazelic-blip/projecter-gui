@@ -12,6 +12,7 @@ import {
 } from "@/lib/fakture/invoicePdfPagination";
 import { savePdfBlobPreferred } from "@/lib/pdf/savePdfPreferredFolder";
 import { formatMoney } from "@/lib/format";
+import { getRightsTransferClause } from "@/lib/rights-clause";
 
 function fmtDDMMYYYYFromISO(isoLike: string | null): string {
   if (!isoLike) return "—";
@@ -1926,6 +1927,21 @@ export default function Page() {
                       }}
                     >
                       {t(`wizard.previewDoc.${docLang}.generatedElectronically`)}
+                    </div>
+
+                    <div
+                      style={{
+                        marginTop: 6,
+                        fontSize: 8.5,
+                        fontStyle: "italic",
+                        color: "#777",
+                        lineHeight: 1.3,
+                      }}
+                    >
+                      {getRightsTransferClause(
+                        docLang === "en" ? "en" : "bh",
+                        data?.buyer?.rok_placanja_dana,
+                      )}
                     </div>
                   </div>
                 </div>

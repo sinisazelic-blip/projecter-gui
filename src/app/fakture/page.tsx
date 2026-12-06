@@ -8,6 +8,7 @@ import { downloadExcel } from "@/lib/exportExcel";
 import { useTranslation } from "@/components/LocaleProvider";
 import FluxaLogo from "@/components/FluxaLogo";
 import FiskalZReportModal from "@/components/FiskalZReportModal";
+import { buildRightsReminderEmail } from "@/lib/rights-clause";
 
 function fmtDDMMYYYY(iso: string | null): string {
   if (!iso) return "—";
@@ -57,6 +58,9 @@ type Faktura = {
   datum_dospijeca: string | null;
   narucilac_id: number;
   narucilac_naziv: string | null;
+  narucilac_email?: string | null;
+  narucilac_is_ino?: number;
+  dana_kasnjenja?: number;
   iznos_bez_pdv: number;
   pdv_iznos: number | null;
   iznos_sa_pdv: number;
@@ -87,6 +91,97 @@ export default function FakturePage() {
   const [deleteTarget, setDeleteTarget] = useState<Faktura | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Podsjetnik o prenosu prava (+5 / +15 dana)
+  const [reminderTarget, setReminderTarget] = useState<Faktura | null>(null);
+  const [remLevel, setRemLevel] = useState<1 | 2>(1);
+  const [remLang, setRemLang] = useState<"bh" | "en">("bh");
+  const [remTo, setRemTo] = useState("");
+  const [remSubject, setRemSubject] = useState("");
+  const [remBody, setRemBody] = useState("");
+  const [remSending, setRemSending] = useState(false);
+  const [remError, setRemError] = useState<string | null>(null);
+  const [remSuccess, setRemSuccess] = useState<string | null>(null);
+  const [remCopied, setRemCopied] = useState(false);
+
+  function isUnpaidInvoice(f: Faktura): boolean {
+    if (isStornoFaktura(f.status, f.iznos_sa_pdv)) return false;
+    const s = String(f.status ?? "").trim().toUpperCase();
+    return !["PLACENA", "DJELIMICNO", "PAID", "PLACENO", "STORNIRAN", "ZAMIJENJEN"].includes(s);
+  }
+
+  function openReminderModal(f: Faktura) {
+    const overdue = Number(f.dana_kasnjenja) || 0;
+    const initialLevel: 1 | 2 = overdue >= 15 ? 2 : 1;
+    const initialLang: "bh" | "en" = Number(f.narucilac_is_ino) === 1 ? "en" : "bh";
+    const tpl = buildRightsReminderEmail({
+      level: initialLevel,
+      lang: initialLang,
+      brojFakture: f.broj_fakture,
+      datumDospijeca: fmtDDMMYYYY(f.datum_dospijeca),
+      danaKasnjenja: overdue > 0 ? overdue : 5,
+      iznos: fmtMoney(f.iznos_sa_pdv, f.valuta),
+      nazivKlijenta: f.narucilac_naziv || "Klijent",
+    });
+    setReminderTarget(f);
+    setRemLevel(initialLevel);
+    setRemLang(initialLang);
+    setRemTo(f.narucilac_email || "");
+    setRemSubject(tpl.subject);
+    setRemBody(tpl.body);
+    setRemError(null);
+    setRemSuccess(null);
+    setRemCopied(false);
+  }
+
+  function updateReminderTemplate(nextLevel: 1 | 2, nextLang: "bh" | "en") {
+    if (!reminderTarget) return;
+    const overdue = Number(reminderTarget.dana_kasnjenja) || 0;
+    const tpl = buildRightsReminderEmail({
+      level: nextLevel,
+      lang: nextLang,
+      brojFakture: reminderTarget.broj_fakture,
+      datumDospijeca: fmtDDMMYYYY(reminderTarget.datum_dospijeca),
+      danaKasnjenja: overdue > 0 ? overdue : nextLevel === 2 ? 15 : 5,
+      iznos: fmtMoney(reminderTarget.iznos_sa_pdv, reminderTarget.valuta),
+      nazivKlijenta: reminderTarget.narucilac_naziv || "Klijent",
+    });
+    setRemLevel(nextLevel);
+    setRemLang(nextLang);
+    setRemSubject(tpl.subject);
+    setRemBody(tpl.body);
+    setRemError(null);
+    setRemSuccess(null);
+  }
+
+  async function handleSendReminder() {
+    if (!reminderTarget) return;
+    setRemSending(true);
+    setRemError(null);
+    setRemSuccess(null);
+    try {
+      const res = await fetch(`/api/fakture/${reminderTarget.faktura_id}/rights-reminder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: remTo,
+          subject: remSubject,
+          text: remBody,
+          level: remLevel,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        setRemError(json?.error || "Greška pri slanju emaila.");
+      } else {
+        setRemSuccess(`Email je uspješno poslan na ${remTo}.`);
+      }
+    } catch (err: any) {
+      setRemError(err?.message || "Mrežna greška pri slanju.");
+    } finally {
+      setRemSending(false);
+    }
+  }
 
   useEffect(() => {
     try {
@@ -374,13 +469,14 @@ const headers = [
                     <th style={{ width: "80px" }}>{t("fakture.colValuta")}</th>
                     <th className="num" style={{ width: "100px" }}>{t("fakture.colPdv")}</th>
                     <th style={{ width: "100px" }}>{t("fakture.colStatus")}</th>
+                    <th style={{ width: "90px", textAlign: "center" }}>Prava</th>
                     {isOwner && <th style={{ width: "60px" }} />}
                   </tr>
                 </thead>
                 <tbody>
                   {fakture.length === 0 ? (
                     <tr>
-                      <td colSpan={isOwner ? 10 : 9} style={{ opacity: 0.7, padding: 20 }}>
+                      <td colSpan={isOwner ? 11 : 10} style={{ opacity: 0.7, padding: 20 }}>
                         {t("fakture.noFakture")}
                       </td>
                     </tr>
@@ -432,7 +528,46 @@ const headers = [
                         <td style={{ fontWeight: 600, width: "120px" }}>{f.broj_fakture}</td>
                         <td style={{ width: "80px" }}>{f.broj_fiskalni || "—"}</td>
                         <td style={{ width: "120px" }}>{fmtDDMMYYYY(f.datum_izdavanja)}</td>
-                        <td style={{ width: "120px" }}>{fmtDDMMYYYY(f.datum_dospijeca)}</td>
+                        <td style={{ width: "120px" }}>
+                          <div>{fmtDDMMYYYY(f.datum_dospijeca)}</div>
+                          {isUnpaidInvoice(f) && Number(f.dana_kasnjenja) > 0 && (
+                            <span
+                              style={{
+                                display: "inline-block",
+                                marginTop: 3,
+                                fontSize: 10,
+                                fontWeight: 700,
+                                padding: "1px 5px",
+                                borderRadius: 4,
+                                background:
+                                  Number(f.dana_kasnjenja) >= 15
+                                    ? "rgba(239, 68, 68, 0.18)"
+                                    : Number(f.dana_kasnjenja) >= 5
+                                      ? "rgba(249, 115, 22, 0.18)"
+                                      : "rgba(234, 179, 8, 0.16)",
+                                color:
+                                  Number(f.dana_kasnjenja) >= 15
+                                    ? "#f87171"
+                                    : Number(f.dana_kasnjenja) >= 5
+                                      ? "#fb923c"
+                                      : "#facc15",
+                                border:
+                                  Number(f.dana_kasnjenja) >= 15
+                                    ? "1px solid rgba(239,68,68,0.4)"
+                                    : Number(f.dana_kasnjenja) >= 5
+                                      ? "1px solid rgba(249,115,22,0.4)"
+                                      : "1px solid rgba(234,179,8,0.35)",
+                              }}
+                            >
+                              +{f.dana_kasnjenja}d
+                              {Number(f.dana_kasnjenja) >= 15
+                                ? " · Nivo 2"
+                                : Number(f.dana_kasnjenja) >= 5
+                                  ? " · Nivo 1"
+                                  : ""}
+                            </span>
+                          )}
+                        </td>
                         <td style={{ minWidth: "150px" }}>{f.narucilac_naziv || "—"}</td>
                         <td className="num" style={{ width: "120px" }}>
                           {fmtMoney(f.iznos_sa_pdv, f.valuta)}
@@ -469,6 +604,38 @@ const headers = [
                           >
                             {statusLabel(f.status, t, f.iznos_sa_pdv)}
                           </span>
+                        </td>
+                        <td style={{ width: "90px", textAlign: "center" }}>
+                          {isUnpaidInvoice(f) && f.datum_dospijeca && (
+                            <button
+                              type="button"
+                              className="btn"
+                              title="Pošalji podsjetnik o statusu prenosa prava (+5d / +15d)"
+                              style={{
+                                padding: "4px 8px",
+                                fontSize: 11,
+                                fontWeight: 600,
+                                borderColor:
+                                  Number(f.dana_kasnjenja) >= 15
+                                    ? "rgba(239, 68, 68, 0.45)"
+                                    : Number(f.dana_kasnjenja) >= 5
+                                      ? "rgba(249, 115, 22, 0.45)"
+                                      : "rgba(148, 163, 184, 0.3)",
+                                background:
+                                  Number(f.dana_kasnjenja) >= 15
+                                    ? "rgba(239, 68, 68, 0.12)"
+                                    : Number(f.dana_kasnjenja) >= 5
+                                      ? "rgba(249, 115, 22, 0.12)"
+                                      : "rgba(255, 255, 255, 0.05)",
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openReminderModal(f);
+                              }}
+                            >
+                              ✉️ Prava
+                            </button>
+                          )}
                         </td>
                         {isOwner && (
                           <td style={{ width: "60px", textAlign: "center" }}>
@@ -572,6 +739,188 @@ const headers = [
           </div>
         </div>
       )}
+      {reminderTarget && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.62)",
+            backdropFilter: "blur(6px)",
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+          onClick={() => !remSending && setReminderTarget(null)}
+        >
+          <div
+            className="card"
+            style={{
+              padding: 22,
+              maxWidth: 640,
+              width: "100%",
+              border: "1px solid rgba(148, 163, 184, 0.3)",
+              boxShadow: "var(--shadow)",
+              display: "grid",
+              gap: 12,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17 }}>
+                  Podsjetnik za prenos prava — Faktura {reminderTarget.broj_fakture}
+                </h3>
+                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
+                  {reminderTarget.narucilac_naziv} · Dospijeće: {fmtDDMMYYYY(reminderTarget.datum_dospijeca)}
+                  {Number(reminderTarget.dana_kasnjenja) > 0
+                    ? ` (kašnjenje +${reminderTarget.dana_kasnjenja} dana)`
+                    : ""}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setReminderTarget(null)}
+                style={{ padding: "4px 10px" }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => updateReminderTemplate(1, remLang)}
+                style={{
+                  fontSize: 12,
+                  padding: "6px 10px",
+                  background: remLevel === 1 ? "rgba(249, 115, 22, 0.2)" : undefined,
+                  borderColor: remLevel === 1 ? "#fb923c" : undefined,
+                  fontWeight: remLevel === 1 ? 700 : 500,
+                }}
+              >
+                Nivo 1 (+5d · Ljubazni podsjetnik)
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => updateReminderTemplate(2, remLang)}
+                style={{
+                  fontSize: 12,
+                  padding: "6px 10px",
+                  background: remLevel === 2 ? "rgba(239, 68, 68, 0.2)" : undefined,
+                  borderColor: remLevel === 2 ? "#f87171" : undefined,
+                  fontWeight: remLevel === 2 ? 700 : 500,
+                }}
+              >
+                Nivo 2 (+15d · Pravni status)
+              </button>
+              <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => updateReminderTemplate(remLevel, "bh")}
+                  style={{
+                    fontSize: 12,
+                    padding: "6px 10px",
+                    background: remLang === "bh" ? "rgba(59, 130, 246, 0.2)" : undefined,
+                    borderColor: remLang === "bh" ? "#60a5fa" : undefined,
+                  }}
+                >
+                  BS
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => updateReminderTemplate(remLevel, "en")}
+                  style={{
+                    fontSize: 12,
+                    padding: "6px 10px",
+                    background: remLang === "en" ? "rgba(59, 130, 246, 0.2)" : undefined,
+                    borderColor: remLang === "en" ? "#60a5fa" : undefined,
+                  }}
+                >
+                  EN
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gap: 8 }}>
+              <label style={{ fontSize: 12, display: "grid", gap: 4 }}>
+                <span style={{ color: "var(--muted)" }}>Email primaoca (finansije / account):</span>
+                <input
+                  type="email"
+                  className="input"
+                  value={remTo}
+                  onChange={(e) => setRemTo(e.target.value)}
+                  placeholder="finansije@agencija.com"
+                />
+              </label>
+              <label style={{ fontSize: 12, display: "grid", gap: 4 }}>
+                <span style={{ color: "var(--muted)" }}>Predmet (Subject):</span>
+                <input
+                  type="text"
+                  className="input"
+                  value={remSubject}
+                  onChange={(e) => setRemSubject(e.target.value)}
+                />
+              </label>
+              <label style={{ fontSize: 12, display: "grid", gap: 4 }}>
+                <span style={{ color: "var(--muted)" }}>Tekst poruke:</span>
+                <textarea
+                  className="input"
+                  rows={10}
+                  value={remBody}
+                  onChange={(e) => setRemBody(e.target.value)}
+                  style={{ fontFamily: "inherit", lineHeight: 1.45, resize: "vertical" }}
+                />
+              </label>
+            </div>
+
+            {remError && (
+              <div style={{ fontSize: 12, color: "#f87171", background: "rgba(239,68,68,0.1)", padding: "8px 10px", borderRadius: 6 }}>
+                ⚠️ {remError}
+              </div>
+            )}
+            {remSuccess && (
+              <div style={{ fontSize: 12, color: "#4ade80", background: "rgba(34,197,94,0.1)", padding: "8px 10px", borderRadius: 6 }}>
+                ✓ {remSuccess}
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(`${remSubject}\n\n${remBody}`);
+                  setRemCopied(true);
+                  setTimeout(() => setRemCopied(false), 2500);
+                }}
+              >
+                {remCopied ? "✓ Kopirano" : "📋 Kopiraj tekst"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={remSending}
+                onClick={handleSendReminder}
+                style={{
+                  background: "rgba(37, 99, 235, 0.25)",
+                  borderColor: "#3b82f6",
+                  fontWeight: 700,
+                }}
+              >
+                {remSending ? "Slanje..." : "✉️ Pošalji Email"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Fiskal Z-Report Modal */}
       <FiskalZReportModal
         open={showZReportModal}

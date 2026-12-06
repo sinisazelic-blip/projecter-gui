@@ -69,8 +69,8 @@ export async function GET(
 
     const klijentiHasIsIno = await hasColumn("klijenti", "is_ino");
     const klijentSql = klijentiHasIsIno
-      ? `SELECT klijent_id, naziv_klijenta, adresa, grad, drzava, porezni_id, email, COALESCE(is_ino, 0) AS is_ino FROM klijenti WHERE klijent_id = ? LIMIT 1`
-      : `SELECT klijent_id, naziv_klijenta, adresa, grad, drzava, porezni_id, email FROM klijenti WHERE klijent_id = ? LIMIT 1`;
+      ? `SELECT klijent_id, naziv_klijenta, adresa, grad, drzava, porezni_id, email, rok_placanja_dana, COALESCE(is_ino, 0) AS is_ino FROM klijenti WHERE klijent_id = ? LIMIT 1`
+      : `SELECT klijent_id, naziv_klijenta, adresa, grad, drzava, porezni_id, email, rok_placanja_dana FROM klijenti WHERE klijent_id = ? LIMIT 1`;
     const klijentRows = await query(klijentSql, [(ponuda as any).klijent_id]);
     let klijent: any =
       Array.isArray(klijentRows) && klijentRows.length ? klijentRows[0] : null;
