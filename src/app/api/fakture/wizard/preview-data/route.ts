@@ -41,7 +41,8 @@ export async function GET(req: Request) {
     const projectsSql = `
       SELECT
         p.projekat_id,
-        p.radni_naziv,
+        COALESCE(NULLIF(TRIM(i.radni_naziv), ''), p.radni_naziv) AS radni_naziv,
+        p.radni_naziv AS projekat_radni_naziv,
         i.inicijacija_id AS deal_id,
         ${SQL_BILL_TO_NARUCILAC_ID} AS narucilac_id,
         kn.naziv_klijenta AS narucilac_naziv,
